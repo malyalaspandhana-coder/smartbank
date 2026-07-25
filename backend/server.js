@@ -9,9 +9,11 @@ const path      = require('path');
 const connectDB = require('./config/db');
 
 const app = express();
+const otpRoutes = require("./routes/otp");
 connectDB();
 
 // ── Security ──────────────────────────────────────────────────────────────────
+
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({
   origin: '*',
@@ -44,6 +46,7 @@ app.use(express.static(path.join(__dirname, '../frontend')));
 // app.use('/api/transactions', require('./routes/transactions'));
 // app.use('/api/fraud',        require('./routes/fraud'));
 // app.use('/api/user',         require('./routes/user'));
+app.use("/api/otp", otpRoutes);
 app.use('/api/auth',         require('./routes/auth'));
 app.use('/api/transactions', require('./routes/transactions'));
 app.use('/api/fraud',        require('./routes/fraud'));

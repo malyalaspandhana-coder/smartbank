@@ -1,5 +1,10 @@
 // routes/transactions.js — FIXED (lazy requires)
 const express  = require('express');
+const {
+    sendFraudAlert,
+    sendDebitEmail,
+    sendCreditEmail
+} = require("../services/emailService");
 const { body, validationResult } = require('express-validator');
 const { protect } = require('../middleware/auth');
 const router   = express.Router();
@@ -179,12 +184,41 @@ finalRiskScore: fraudResult.riskScore,
         channel: 'web', completedAt: new Date(),
       });
 
-      await Promise.all([
-        saveAlert(sender._id, blockedTx._id, blockedTx.txnId, fraudResult),
-        updateUserProfile(sender._id, numAmt, fraudResult.riskScore),
-        audit(sender._id, 'TRANSFER_BLOCKED', 'blocked',
-          { amount: numAmt, recipientEmail, fraudScore: fraudResult.riskScore, txnId: blockedTx.txnId }, req),
-      ]);
+      const alert = await saveAlert(
+    sender._id,
+    blockedTx._id,
+    blockedTx.txnId,
+    fraudResult
+);
+
+if (alert) {
+    await sendFraudAlert({
+        userName: `${sender.firstName} ${sender.lastName}`,
+        email: sender.email,
+        amount: numAmt,
+        riskScore: fraudResult.riskScore,
+        riskLevel: fraudResult.riskLevel,
+        txnId: blockedTx.txnId,
+        rules: fraudResult.triggeredRules
+    });
+}
+
+await Promise.all([
+    updateUserProfile(sender._id, numAmt, fraudResult.riskScore),
+
+    audit(
+        sender._id,
+        "TRANSFER_BLOCKED",
+        "blocked",
+        {
+            amount: numAmt,
+            recipientEmail,
+            fraudScore: fraudResult.riskScore,
+            txnId: blockedTx.txnId
+        },
+        req
+    )
+]);
 
       return res.status(403).json({
         success: false, blocked: true,
@@ -248,24 +282,114 @@ finalRiskScore: fraudResult.riskScore,
       }),
     ]);
 
-    await Promise.all([
-      fraudResult.riskLevel !== 'clean'
-        ? saveAlert(sender._id, debitTx._id, debitTx.txnId, fraudResult)
-        : Promise.resolve(),
-      updateUserProfile(sender._id, numAmt, fraudResult.riskScore),
-      audit(sender._id, 'TRANSFER', 'success',
-        { amount: numAmt, recipientEmail, txnId: debitTx.txnId, fraudScore: fraudResult.riskScore }, req),
-      saveAsBeneficiary
+    const alert =
+    fraudResult.riskLevel !== "clean"
+        ? await saveAlert(
+              sender._id,
+              debitTx._id,
+              debitTx.txnId,
+              fraudResult
+          )
+        : null;
+
+if (alert) {
+    await sendFraudAlert({
+        userName: `${sender.firstName} ${sender.lastName}`,
+        email: sender.email,
+        amount: numAmt,
+        riskScore: fraudResult.riskScore,
+        riskLevel: fraudResult.riskLevel,
+        txnId: debitTx.txnId,
+        rules: fraudResult.triggeredRules
+    });
+}
+
+await Promise.all([
+    updateUserProfile(sender._id, numAmt, fraudResult.riskScore),
+
+    audit(
+        sender._id,
+        "TRANSFER",
+        "success",
+        {
+            amount: numAmt,
+            recipientEmail,
+            txnId: debitTx.txnId,
+            fraudScore: fraudResult.riskScore
+        },
+        req
+    ),
+
+    saveAsBeneficiary
         ? getBeneficiary().findOneAndUpdate(
-            { userId: sender._id, email: recipientEmail },
-            { name: `${recipient.firstName} ${recipient.lastName}`.trim(),
-              email: recipientEmail, accountNumber: recipient.accountNumber,
-              bankName: 'SmartBank',
-              $inc: { transactionCount: 1, totalTransferred: numAmt },
-              lastTransferAt: new Date() },
-            { upsert: true })
-        : Promise.resolve(),
+              {
+                  userId: sender._id,
+                  email: recipientEmail
+              },
+              {
+                  name: `${recipient.firstName} ${recipient.lastName}`.trim(),
+                  email: recipientEmail,
+                  accountNumber: recipient.accountNumber,
+                  bankName: "SmartBank",
+                  $inc: {
+                      transactionCount: 1,
+                      totalTransferred: numAmt
+                  },
+                  lastTransferAt: new Date()
+              },
+              {
+                  upsert: true
+              }
+          )
+        : Promise.resolve()
+]);
+// Send transaction notification emails
+try {
+
+    await Promise.all([
+
+        sendDebitEmail({
+
+            userName: `${sender.firstName} ${sender.lastName}`,
+
+            email: sender.email,
+
+            amount: numAmt,
+
+            balance: sender.savingsBalance,
+
+            recipientName: `${recipient.firstName} ${recipient.lastName}`,
+
+            txnId: debitTx.txnId
+
+        }),
+
+        sendCreditEmail({
+
+            userName: `${recipient.firstName} ${recipient.lastName}`,
+
+            email: recipient.email,
+
+            amount: numAmt,
+
+            balance: recipient.savingsBalance,
+
+            senderName: `${sender.firstName} ${sender.lastName}`,
+
+            txnId: debitTx.txnId
+
+        })
+
     ]);
+
+}
+catch (err) {
+
+    console.error("Email notification failed:", err);
+
+    // Don't fail the transfer if email sending fails
+
+}
 
     const resp = {
       success: true, message: 'Transfer completed successfully! ✓',

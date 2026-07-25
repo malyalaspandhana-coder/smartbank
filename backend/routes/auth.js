@@ -1,10 +1,12 @@
 // routes/auth.js — FIXED
 const express  = require('express');
 const jwt      = require('jsonwebtoken');
+const bcrypt = require("bcryptjs");
 const { body, validationResult } = require('express-validator');
 const { protect } = require('../middleware/auth');
 const router   = express.Router();
-
+const Otp = require("../models/Otp");
+const { sendOTP } = require("../services/emailService");
 // FIX: require models lazily inside handlers to avoid circular dep
 // routes/auth.js -> middleware/auth.js -> models/User.js (circular = User = {})
 function getUser()     { return require('../models/User');     }
@@ -45,40 +47,57 @@ router.post('/register', [
 
   try {
     const User = getUser();
-    const { firstName, lastName, email, phone, password, accountType } = req.body;
-
+   const {
+  firstName,
+  lastName,
+  email,
+  phone,
+  password,
+  accountType
+} = req.body;
     const existing = await User.findOne({ email });
     if (existing)
       return res.status(409).json({ success: false, message: 'Email already registered. Please login.' });
 
-    const user  = await User.create({
-      firstName,
-      lastName:    lastName || '',
-      email,
-      phone:       phone || '',
-      password,
-      accountType: accountType || 'savings',
-      isVerified:  true,
-    });
 
-    // const token = genToken(user._id);
-    const token = genToken(user._id, user.role);
+    // Generate OTP
+const otp = Math.floor(
+    100000 + Math.random() * 900000
+).toString();
 
-    await audit(user._id, 'REGISTER', 'success', { email }, req);
+// Remove previous register OTP
+await Otp.deleteMany({
+    email,
+    purpose: "register"
+});
 
-    res.status(201).json({
-      success: true,
-      message: 'Account created successfully! Welcome to SmartBank.',
-      token,
-      user: {
-        role: user.role,
-        id: user._id, firstName, lastName: user.lastName, email,
-        accountNumber: user.accountNumber,
-        accountType:   user.accountType,
-        totalBalance:  user.totalBalance,
-        tier:          user.tier,
-      },
-    });
+// Save OTP
+await Otp.create({
+    email,
+    otp,
+    purpose: "register",
+    verified: false,
+    expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+
+    registrationData: {
+        firstName,
+        lastName,
+        phone,
+        password,
+        accountType
+    }
+});
+
+// Send OTP
+await sendOTP(email, otp);
+
+// Store registration data temporarily
+// (We'll improve this in the next step)
+
+res.status(200).json({
+    success: true,
+    message: "OTP sent successfully."
+});
   } catch (err) {
     console.error('Register error:', err);
     res.status(500).json({ success: false, message: 'Registration failed. Please try again.' });
@@ -124,50 +143,462 @@ router.post('/login', [
     if (!user.isActive)
       return res.status(403).json({ success: false, message: 'Account deactivated. Contact support.' });
 
-    await user.updateOne({
-      loginAttempts: 0,
-      $unset: { lockUntil: 1 },
-      lastLogin:   new Date(),
-      lastLoginIP: req.clientIP || '',
-    });
+    
 
     // const token = genToken(user._id);
-    const token = genToken(user._id, user.role);
+   // Generate 6-digit OTP
+const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
-    await audit(user._id, 'LOGIN', 'success', { email }, req);
+// Remove any previous login OTP
+await Otp.deleteMany({
+    email,
+    purpose: "login"
+});
 
-    res.json({
-      success: true,
-      message: 'Login successful!',
-      token,
-      user: {
-        id:          user._id,
-        role: user.role,
-        firstName:   user.firstName,
-        lastName:    user.lastName,
-        email:       user.email,
-        phone:       user.phone,
-        accountNumber: user.accountNumber,
-        accountType:   user.accountType,
-        savingsBalance: user.savingsBalance,
-        currentBalance: user.currentBalance,
-        totalBalance:   user.totalBalance,
-        rewardPoints:   user.rewardPoints,
-        tier:           user.tier,
-        kycStatus:      user.kycStatus,
-        isFrozen:       user.isFrozen,
-        riskLevel:      user.riskLevel,
-        riskScore:      user.riskScore,
-        createdAt:      user.createdAt,
-        lastLogin:      user.lastLogin,
-        avgTransactionAmt: user.avgTransactionAmt,
-        totalTransactions: user.totalTransactions,
-      },
-    });
+// Save new OTP
+await Otp.create({
+    email,
+    otp,
+    purpose: "login",
+    verified: false,
+    expiresAt: new Date(Date.now() + 5 * 60 * 1000)
+});
+
+// Send email
+await sendOTP(email, otp);
+
+res.json({
+    success: true,
+    message: "OTP sent successfully. Please verify to complete login."
+});
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ success: false, message: 'Login failed. Please try again.' });
   }
+});
+router.post( "/login/verify",
+  [
+    body("email")
+      .isEmail()
+      .normalizeEmail(),
+
+    body("otp")
+      .isLength({ min: 6, max: 6 })
+      .withMessage("OTP must be 6 digits")
+  ],
+
+  async (req, res) => {
+    const errors = validationResult(req);
+
+if (!errors.isEmpty()) {
+    return res.status(400).json({
+        success: false,
+        message: errors.array()[0].msg
+    });
+}
+    try {
+        const User = getUser();
+
+        const { email, otp } = req.body;
+
+        const record = await Otp.findOne({
+    email,
+    otp,
+    purpose: "login",
+    verified: false
+});
+
+       const latestOtp = await Otp.findOne({
+    email,
+    purpose: "login"
+});
+
+if (!record) {
+
+    if (latestOtp) {
+
+        latestOtp.attempts += 1;
+
+        if (latestOtp.attempts >= 5) {
+
+            await latestOtp.deleteOne();
+
+            return res.status(400).json({
+                success: false,
+                message: "Too many invalid OTP attempts. Please login again."
+            });
+
+        }
+
+        await latestOtp.save();
+    }
+
+    const user = await User.findOne({ email });
+
+    if (user) {
+        await audit(
+            user._id,
+            "LOGIN",
+            "failure",
+            {
+                email,
+                reason: "invalid_otp"
+            },
+            req
+        );
+    }
+
+    return res.status(400).json({
+        success: false,
+        message: "Invalid OTP"
+    });
+
+}
+
+        if (record.expiresAt < new Date()) {
+
+    await record.deleteOne();
+
+    return res.status(400).json({
+        success:false,
+        message:"OTP expired"
+    });
+
+}
+        record.verified = true;
+        record.attempts = 0;
+await record.save();
+
+        const user = await User.findOne({ email });
+        if (!user) {
+    return res.status(404).json({
+        success:false,
+        message:"User not found"
+    });
+}
+        await user.updateOne({
+    loginAttempts: 0,
+    $unset: { lockUntil: 1 },
+    lastLogin: new Date(),
+    lastLoginIP: req.clientIP || ""
+});
+
+        const token = genToken(user._id, user.role);
+
+        await audit(user._id, "LOGIN", "success", { email }, req);
+
+        await Otp.deleteOne({
+    _id: record._id
+});
+
+        res.json({
+            success: true,
+            message: "Login successful",
+            token,
+            user: {
+                id: user._id,
+                role: user.role,
+                firstName: user.firstName,
+                lastName: user.lastName,
+                email: user.email,
+                phone: user.phone,
+                accountNumber: user.accountNumber,
+                accountType: user.accountType,
+                savingsBalance: user.savingsBalance,
+                currentBalance: user.currentBalance,
+                totalBalance: user.totalBalance,
+                rewardPoints: user.rewardPoints,
+                tier: user.tier
+            }
+        });
+
+    } catch (err) {
+        console.error(err);
+
+        res.status(500).json({
+            success: false,
+            message: "Login verification failed"
+        });
+    }
+});
+router.post("/register/verify", [
+
+    body("email")
+        .isEmail()
+        .normalizeEmail(),
+
+    body("otp")
+        .isLength({ min: 6, max: 6 })
+        .withMessage("OTP must be 6 digits")
+
+], async (req, res) => {
+
+    const errors = validationResult(req);
+
+    if (!errors.isEmpty()) {
+        return res.status(400).json({
+            success: false,
+            message: errors.array()[0].msg
+        });
+    }
+
+    try {
+
+        const User = getUser();
+
+        const { email, otp } = req.body;
+
+        const record = await Otp.findOne({
+            email,
+            otp,
+            purpose: "register",
+            verified: false
+        });
+
+        if (!record) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid OTP"
+            });
+        }
+
+        if (record.expiresAt < new Date()) {
+
+            await record.deleteOne();
+
+            return res.status(400).json({
+                success: false,
+                message: "OTP expired"
+            });
+
+        }
+
+        const existing = await User.findOne({ email });
+
+        if (existing) {
+
+            await record.deleteOne();
+
+            return res.status(409).json({
+                success: false,
+                message: "Email already registered."
+            });
+
+        }
+
+        const data = record.registrationData;
+
+        const user = await User.create({
+
+            firstName: data.firstName,
+            lastName: data.lastName || "",
+            email,
+            phone: data.phone || "",
+            password: data.password,
+            accountType: data.accountType || "savings",
+            isVerified: true
+
+        });
+
+        await audit(
+            user._id,
+            "REGISTER",
+            "success",
+            { email },
+            req
+        );
+
+        await record.deleteOne();
+
+        res.status(201).json({
+            success: true,
+            message: "Account created successfully."
+        });
+
+    } catch (err) {
+
+        console.error(err);
+
+        res.status(500).json({
+            success: false,
+            message: "Registration verification failed."
+        });
+
+    }
+
+});
+// ===============================
+// FORGOT PASSWORD - SEND OTP
+// ===============================
+router.post("/forgot-password", async (req, res) => {
+    try {
+
+        const User = getUser();
+        const { email } = req.body;
+
+        if (!email) {
+            return res.status(400).json({
+                success: false,
+                message: "Email is required."
+            });
+        }
+
+        const user = await User.findOne({ email });
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found."
+            });
+        }
+
+        // Delete previous OTP
+        await Otp.deleteMany({
+            email,
+            purpose: "forgot-password"
+        });
+
+        const otp = Math.floor(
+            100000 + Math.random() * 900000
+        ).toString();
+
+        await Otp.create({
+            email,
+            otp,
+            purpose: "forgot-password",
+            verified: false,
+            expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+        });
+
+        await sendOTP(
+            email,
+            otp,
+            "SmartBank Password Reset OTP"
+        );
+
+        res.json({
+            success: true,
+            message: "OTP sent successfully."
+        });
+
+    } catch (err) {
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+});
+// ===============================
+// VERIFY FORGOT PASSWORD OTP
+// ===============================
+router.post("/forgot-password/verify", async (req, res) => {
+
+    try {
+
+        const { email, otp } = req.body;
+
+        const otpDoc = await Otp.findOne({
+            email,
+            otp,
+            purpose: "forgot-password"
+        });
+
+        if (!otpDoc) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid OTP."
+            });
+        }
+
+        if (otpDoc.expiresAt < new Date()) {
+
+            await otpDoc.deleteOne();
+
+            return res.status(400).json({
+                success: false,
+                message: "OTP expired."
+            });
+        }
+
+        otpDoc.verified = true;
+
+        await otpDoc.save();
+
+        res.json({
+            success: true,
+            message: "OTP verified."
+        });
+
+    } catch (err) {
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+
+});
+// ===============================
+// RESET PASSWORD
+// ===============================
+router.put("/reset-password", async (req, res) => {
+
+    try {
+
+        const User = getUser();
+        const { email, password } = req.body;
+
+        const otpDoc = await Otp.findOne({
+            email,
+            purpose: "forgot-password",
+            verified: true
+        });
+
+        if (!otpDoc) {
+
+            return res.status(400).json({
+                success: false,
+                message: "OTP verification required."
+            });
+
+        }
+
+        const user = await User.findOne({ email });
+
+        if (!user) {
+
+            return res.status(404).json({
+                success: false,
+                message: "User not found."
+            });
+
+        }
+
+        user.password = await bcrypt.hash(password, 12);
+
+        user.passwordChangedAt = new Date();
+
+        await user.save();
+
+        await otpDoc.deleteOne();
+
+        res.json({
+            success: true,
+            message: "Password updated successfully."
+        });
+
+    } catch (err) {
+
+        res.status(500).json({
+            success: false,
+            message: err.message
+        });
+
+    }
+
 });
 
 // ── POST /api/auth/logout ─────────────────────────────────────────────────────

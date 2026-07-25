@@ -85,49 +85,20 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
-        // Success — save token and redirect
-        // localStorage.setItem('sb_token', data.token);
-        // localStorage.setItem('sb_user', JSON.stringify(data.user));
-        // window.location.href = 'dashboard.html';
-        localStorage.setItem('sb_token', data.token);
-localStorage.setItem('sb_user', JSON.stringify(data.user));
+        const isAdminPage =
+    window.location.pathname.includes("admin-login");
 
-console.log("Logged in user:", data.user);
+sessionStorage.setItem("otpEmail", email);
 
-const isAdminPage =
-    window.location.pathname.includes('admin-login');
+sessionStorage.setItem(
+    "otpType",
+    isAdminPage ? "admin" : "login"
+);
 
-if (isAdminPage) {
-
-    if (data.user.role !== 'admin') {
-
-        alert('Access Denied. Admin account required.');
-
-        localStorage.clear();
-
-        setBtnReady('loginBtn', 'Sign In');
-
-        return;
-    }
-
-    window.location.href = 'admin-dashboard.html';
-
-} else {
-
-    if (data.user.role === 'admin') {
-
-        alert('Please use Admin Login.');
-
-        localStorage.clear();
-
-        setBtnReady('loginBtn', 'Sign In');
-
-        return;
-    }
-
-    window.location.href = 'dashboard.html';
-}
-
+window.location.href =
+    "otp.html?type=" +
+    (isAdminPage ? "admin" : "login");
+         
       } catch (err) {
         showErr('loginError',
           '⚠️ Cannot reach server.<br>' +
@@ -209,20 +180,11 @@ if (isAdminPage) {
           return;
         }
 
-        // ── Registration successful ──────────────────────────────────────
-        showSuc('regSuccess',
-          '✓ Account created successfully!<br>' +
-          `Welcome, ${firstName}! Redirecting to login in 2 seconds...`
-        );
-        registerForm.reset();
-        // Reset password strength bar
-        const fill = document.getElementById('strengthFill');
-        const txt  = document.getElementById('strengthText');
-        if (fill) { fill.style.width = '0'; fill.style.background = ''; }
-        if (txt)  txt.textContent = '';
+        sessionStorage.setItem("otpEmail", email);
 
-        setTimeout(() => { window.location.href = 'login.html'; }, 2000);
+sessionStorage.setItem("otpType", "register");
 
+window.location.href = "otp.html?type=register";
       } catch (err) {
         console.error('Register fetch error:', err);
         showErr('regError',

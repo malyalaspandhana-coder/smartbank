@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartBank — OTP Verification</title>
+
+    <link rel="stylesheet" href="../assets/css/global.css">
+    <link rel="stylesheet" href="../assets/css/otp.css">
+
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,600&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+
+    <script defer src="../assets/js/otp.js"></script>
+</head>
+<body>
+
+<div class="noise-overlay"></div>
+
+<div class="otp-page">
+
+    <!-- Left Panel -->
+    <div class="otp-left">
+
+        <a href="../index.html" class="brand">
+            Smart<span>Bank</span>
+        </a>
+
+        <h1>
+            Verify
+            <br>
+            <em>Your Identity</em>
+        </h1>
+
+        <p>
+            We've sent a One-Time Password (OTP) to your registered email.
+            Enter it below to continue securely.
+        </p>
+
+        <div class="security-box">
+
+            <div class="item">
+                <span>✔</span>
+                <p>Two-Factor Authentication Enabled</p>
+            </div>
+
+            <div class="item">
+                <span>✔</span>
+                <p>OTP expires in 5 minutes</p>
+            </div>
+
+            <div class="item">
+                <span>✔</span>
+                <p>Encrypted Email Verification</p>
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- Right Panel -->
+    <div class="otp-right">
+
+        <div class="otp-card">
+
+            <h2>Email Verification</h2>
+
+            <p class="subtitle">
+                Enter the 6-digit OTP
+            </p>
+
+            <div id="userEmail" class="email">
+                example@gmail.com
+            </div>
+
+            <form id="otpForm">
+
+                <div class="otp-inputs">
+
+                    <input maxlength="1" class="otp-box">
+                    <input maxlength="1" class="otp-box">
+                    <input maxlength="1" class="otp-box">
+                    <input maxlength="1" class="otp-box">
+                    <input maxlength="1" class="otp-box">
+                    <input maxlength="1" class="otp-box">
+
+                </div>
+
+                <button class="btn btn-primary btn-full btn-lg" id="verifyBtn">
+
+                    Verify OTP
+
+                </button>
+
+            </form>
+
+            <div class="timer">
+
+                OTP expires in
+
+                <span id="countdown">
+
+                    05:00
+
+                </span>
+
+            </div>
+
+            <button id="resendBtn" class="btn btn-outline btn-full">
+
+                Resend OTP
+
+            </button>
+
+            <div id="otpMessage" class="message"></div>
+
+        </div>
+
+    </div>
+
+</div>
+
+</body>
+</html>
