@@ -115,9 +115,9 @@ router.post('/login', [
 
   try {
     const User = getUser();
-    const { email, password } = req.body;
-
+    const { email, password, loginType } = req.body;
     const user = await User.findOne({ email }).select('+password');
+//     
     if (!user)
       return res.status(401).json({ success: false, message: 'Invalid email or password.' });
 
@@ -143,7 +143,19 @@ router.post('/login', [
     if (!user.isActive)
       return res.status(403).json({ success: false, message: 'Account deactivated. Contact support.' });
 
-    
+    if (loginType === "admin" && user.role !== "admin") {
+    return res.status(403).json({
+        success: false,
+        message: "Only administrators can log in here."
+    });
+}
+
+if (loginType === "user" && user.role !== "user") {
+    return res.status(403).json({
+        success: false,
+        message: "Administrators must use the Admin Login page."
+    });
+}
 
     // const token = genToken(user._id);
    // Generate 6-digit OTP
@@ -199,7 +211,7 @@ if (!errors.isEmpty()) {
     try {
         const User = getUser();
 
-        const { email, otp } = req.body;
+        const { email, otp, loginType } = req.body;
 
         const record = await Otp.findOne({
     email,
@@ -276,6 +288,20 @@ await record.save();
         message:"User not found"
     });
 }
+if (loginType === "admin" && user.role !== "admin") {
+    return res.status(403).json({
+        success: false,
+        message: "Only administrators can log in here."
+    });
+}
+
+if (loginType === "user" && user.role !== "user") {
+    return res.status(403).json({
+        success: false,
+        message: "Administrators must use the Admin Login page."
+    });
+}
+
         await user.updateOne({
     loginAttempts: 0,
     $unset: { lockUntil: 1 },

@@ -164,10 +164,11 @@ default:
 
             body: JSON.stringify({
 
-                email,
-                otp
+    email,
+    otp,
+    loginType: type === "admin" ? "admin" : "user"
 
-            })
+})
 
         });
 

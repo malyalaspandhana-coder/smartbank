@@ -72,11 +72,16 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       try {
+        const isAdminPage =
+    window.location.pathname.includes("admin-login");
         const res  = await fetch(`${API}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password })
-        });
+body: JSON.stringify({
+    email,
+    password,
+    loginType: isAdminPage ? "admin" : "user"
+}) });
         const data = await res.json();
         console.log("LOGIN RESPONSE:", data);
         if (!res.ok) {
@@ -85,9 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return;
         }
 
-        const isAdminPage =
-    window.location.pathname.includes("admin-login");
-
+        
 sessionStorage.setItem("otpEmail", email);
 
 sessionStorage.setItem(
